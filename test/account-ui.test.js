@@ -43,7 +43,7 @@ function setup(clientId) {
     if (url === '/api/profile/wallet') return response(200, { balance: '123' });
     throw new Error('Solicitud inesperada: ' + url);
   };
-  vm.runInNewContext(source, { document, window: { google }, fetch, FormData, console });
+  vm.runInNewContext(source, { document, window: { google, addEventListener() {} }, fetch, FormData, console });
   return { elements, getOptions: () => googleOptions, isRendered: () => rendered, getBody: () => googleBody };
 }
 

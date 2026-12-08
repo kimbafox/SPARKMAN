@@ -6,6 +6,7 @@
 <title>Sparkman Survival</title>
 <link rel="icon" type="image/png" href="lgoo.png">
 <link rel="stylesheet" href="style.css">
+<script src="simulation.js" defer></script>
 <script src="game.js" defer></script>
 <script src="account-ui.js" defer></script>
 </head>
@@ -31,7 +32,7 @@
         <div id="google-button"></div>
         <p id="google-status" role="status">Solo para cuentas de Google ya vinculadas a OMEGANETICS.</p>
       </div>
-      <p>Las monedas de la partida aún no se acreditan a la billetera.</p>
+      <p>Inicia sesión antes de jugar para acreditar las recompensas en tu billetera.</p>
     </details>
   </section>
   <section class="arena" aria-label="Arena de supervivencia">
@@ -43,13 +44,15 @@
         <div class="shield" id="shield"><span>ESCUDO</span><b id="shield-status">LISTO</b></div>
       </div>
       <div><span>OLEADA</span><strong id="wave">01</strong></div>
-      <div><span>MONEDAS DE PARTIDA</span><strong class="wallet"><img src="omegacoin.png" alt="" width="32" height="32"><b id="coins">0</b></strong></div>
+      <div><span id="coins-label">MONEDAS DE PARTIDA</span><strong class="wallet"><img src="omegacoin.png" alt="" width="32" height="32"><b id="coins">0</b></strong></div>
     </div>
     <div class="overlay" id="overlay">
       <img class="emblem" src="lgoo.png" alt="" width="128" height="128">
       <h1 id="title">Sparkman<span>Survival</span></h1>
       <p id="caption">Domina las plataformas y resiste las oleadas.</p>
+      <p id="game-status" role="status"></p>
       <button id="start">Empezar partida</button>
+      <button id="guest-start" type="button">Jugar como invitado (sin premios)</button>
     </div>
   </section>
   <footer aria-label="Controles">

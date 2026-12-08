@@ -7,6 +7,7 @@
   const signedOut = el('account-signed-out');
   const googleStatus = el('google-status');
   let googleSetup;
+  let refreshVersion = 0;
 
   async function request(url, options = {}) {
     const response = await fetch(url, { credentials: 'same-origin', ...options });
@@ -52,15 +53,19 @@
     }
   }
   async function refresh() {
+    const version = ++refreshVersion;
     try {
       const { user } = await request('/api/me');
+      if (version !== refreshVersion) return;
       signedIn.hidden = false;
       signedOut.hidden = true;
       status.textContent = 'Sesión iniciada: ' + user.nickname;
       el('account-balance').textContent = '—';
       const wallet = await request('/api/profile/wallet');
+      if (version !== refreshVersion) return;
       el('account-balance').textContent = wallet.balance;
     } catch (error) {
+      if (version !== refreshVersion) return;
       if (error.status === 401) {
         signedIn.hidden = true;
         signedOut.hidden = false;
@@ -87,6 +92,7 @@
     }
   });
   el('account-refresh').addEventListener('click', refresh);
+  window.addEventListener('spark-wallet-updated', refresh);
   el('account-logout').addEventListener('click', async () => {
     try {
       await post('/api/auth/logout', {});

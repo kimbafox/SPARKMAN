@@ -6,9 +6,11 @@ const path = require('node:path');
 const account = require('./account').fromEnvironment(process.env);
 const blackjack = require('./game');
 const gameApi = account.handler ? blackjack.createGameApi(account.pool, account.handler) : null;
+const sparkman = require('./sparkman');
+const sparkApi = account.handler ? sparkman.createSparkApi(account.pool, account.handler) : null;
 const root = path.resolve(__dirname, '..');
 const files = new Set([
-  'index.html', 'style.css', 'game.js', 'account-ui.js', 'lgoo.png',
+  'index.html', 'style.css', 'game.js', 'simulation.js', 'account-ui.js', 'lgoo.png',
   'omegacoin.png', 'monedahop.png', 'Superhéroe miniatura estilizado con armadura plateada.png'
 ]);
 const sprite = /^(sprite corriendo|sprite dash|sprite disparando|sprite golpes|sprite jump|sprites disparando arriba)\/sparkman_[a-z_]+_0[1-8]\.png$/;
@@ -49,6 +51,11 @@ const server = http.createServer((req, res) => {
   let url;
   try { url = new URL(req.url, 'http://localhost'); }
   catch { return json(400, 'Solicitud inválida.'); }
+  if (url.pathname === '/api/sparkman/start' || url.pathname === '/api/sparkman/step') {
+    if (!sparkApi) return json(503, 'Servicio de juego no configurado.');
+    sparkApi(req, res, url.pathname.slice('/api/sparkman/'.length));
+    return;
+  }
   if (url.pathname === '/api/profile/daily' || url.pathname === '/blackjack/api/game') {
     if (!gameApi) return json(503, 'Servicio de juego no configurado.');
     gameApi(req, res, url.pathname, url.searchParams.get('action'));
@@ -99,7 +106,8 @@ if (require.main === module) {
     console.error(account.error);
     process.exitCode = 1;
   } else {
-    blackjack.initialize(account.pool).then(() => server.listen(process.env.PORT || 3000, '0.0.0.0', () => console.log('Sparkman iniciado')))
+    blackjack.initialize(account.pool).then(() => sparkman.initialize(account.pool))
+      .then(() => server.listen(process.env.PORT || 3000, '0.0.0.0', () => console.log('Sparkman iniciado')))
       .catch(async error => {
         console.error('[database] No se pudieron preparar las sesiones:', error.code || error.name);
         await account.pool.end();

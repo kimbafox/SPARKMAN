@@ -8,4 +8,6 @@ Instala las dependencias con `npm install`. Configura `DATABASE_URL`, `SESSION_S
 
 Inicia con `npm start` y abre el origen configurado. No abras el HTML directamente: las cuentas requieren el servidor. No se crean cuentas desde el juego. Las cuentas existentes pueden iniciar sesión con correo y contraseña o con una cuenta de Google ya vinculada a OMEGANETICS.
 
-**Las monedas mostradas durante la partida son locales y no se depositan en la billetera.** La simulación se ejecuta en el navegador; hace falta trasladarla o verificarla de forma fiable en el servidor antes de habilitar premios en la billetera compartida.
+Las partidas iniciadas con sesión se simulan también en el servidor. Las recompensas por enemigos se acreditan automáticamente a la billetera y quedan registradas como movimientos; el navegador no determina el importe. La conexión es necesaria durante la partida. Si se interrumpe, vuelve a iniciar sesión y continúa para recuperar el estado guardado. Las partidas de invitado no acreditan monedas.
+
+El usuario de PostgreSQL necesita permiso para crear la tabla `sparkman_games` al iniciar el servidor y leer y actualizar las tablas de cuentas y billeteras. La validación en servidor dificulta modificar premios desde el navegador, pero no garantiza protección contra todos los bots.

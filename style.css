@@ -48,6 +48,7 @@ h1{font-size:clamp(24px,7vw,85px);text-transform:uppercase;font-style:italic;lin
 h1 span{display:block;color:#ffe270;font-size:.47em;letter-spacing:.26em;margin-top:7px}
 p{margin:clamp(4px,2vw,17px) 0;color:#e4d8f1;font-size:clamp(10px,2vw,16px)}
 #start{background:#ffe270;color:#21112b;border-color:#fff0a6;box-shadow:0 5px 0 #be8637;padding:clamp(4px,1vw,10px) clamp(13px,3vw,31px)}
+#guest-start{margin-top:8px;font-size:clamp(10px,1.4vw,13px)}
 footer{justify-content:center;flex-wrap:wrap;padding:14px 0;color:#d4c7e6;font-size:13px;gap:10px 20px}
 kbd{font:700 .92em system-ui;background:#261d37;border:1px solid #5d4774;border-radius:4px;padding:2px 5px;color:#fff}
 .touch{display:none;align-items:center;justify-content:space-between;gap:12px;touch-action:none;user-select:none;-webkit-user-select:none}
