@@ -28,15 +28,8 @@
           <label>Contraseña <input name="password" type="password" required autocomplete="current-password"></label>
           <button type="submit">Entrar</button>
         </form>
-        <form id="register-form">
-          <h2>Crear cuenta</h2>
-          <label>Nombre <input name="nombre" required maxlength="80" autocomplete="given-name"></label>
-          <label>Apellidos <input name="apellidos" required maxlength="100" autocomplete="family-name"></label>
-          <label>Usuario <input name="nickname" required pattern="[A-Za-z0-9_]{3,24}" maxlength="24" autocomplete="nickname"></label>
-          <label>Correo <input name="email" type="email" required maxlength="254" autocomplete="email"></label>
-          <label>Contraseña <input name="password" type="password" required minlength="8" autocomplete="new-password"></label>
-          <button type="submit">Crear cuenta</button>
-        </form>
+        <div id="google-button"></div>
+        <p id="google-status" role="status">Solo para cuentas de Google ya vinculadas a OMEGANETICS.</p>
       </div>
       <p>Las monedas de la partida aún no se acreditan a la billetera.</p>
     </details>

@@ -26,9 +26,8 @@ function configuration(env) {
   return { missing, origin };
 }
 
-function createAccountApi({ pool, secret, googleClientId, origin, production, verifyGoogle, adminEmails = [] } = {}) {
+function createAccountApi({ pool, secret, googleClientId, origin, production, verifyGoogle } = {}) {
   const client = verifyGoogle ? null : new OAuth2Client(googleClientId);
-  const reservedEmails = new Set(adminEmails.map(email => email.trim().toLowerCase()).filter(Boolean));
   const cookieName = production ? '__Host-blackjack_session' : 'blackjack_session';
   const attempts = new Map();
   const cookie = (value, maxAge) => `${cookieName}=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${production ? '; Secure' : ''}`;
@@ -103,7 +102,7 @@ function createAccountApi({ pool, secret, googleClientId, origin, production, ve
     return result.rows[0] || null;
   }
   async function handle(req, res, route) {
-    if (!['/api/auth/config', '/api/auth/register', '/api/auth/login', '/api/auth/google', '/api/auth/logout', '/api/me', '/api/profile/wallet'].includes(route)) return false;
+    if (!['/api/auth/config', '/api/auth/login', '/api/auth/google', '/api/auth/logout', '/api/me', '/api/profile/wallet'].includes(route)) return false;
     try {
       if (req.method === 'POST') {
         if (req.headers.origin !== origin || req.headers['sec-fetch-site'] === 'cross-site') {
@@ -112,51 +111,6 @@ function createAccountApi({ pool, secret, googleClientId, origin, production, ve
       }
       if (route === '/api/auth/config' && req.method === 'GET') {
         json(res, 200, { googleClientId }); return true;
-      }
-      if (route === '/api/auth/register' && req.method === 'POST') {
-        if (limited('register:' + req.socket.remoteAddress, 20)) {
-          json(res, 429, { error: 'Demasiados intentos. Espera 15 minutos.' }); return true;
-        }
-        const input = await body(req);
-        const firstName = typeof input.nombre === 'string' ? input.nombre.trim() : '';
-        const lastName = typeof input.apellidos === 'string' ? input.apellidos.trim() : '';
-        const nickname = typeof input.nickname === 'string' ? input.nickname.trim() : '';
-        const email = typeof input.email === 'string' ? input.email.trim().toLowerCase() : '';
-        const password = typeof input.password === 'string' ? input.password : '';
-        if (!firstName || firstName.length > 80 || !lastName || lastName.length > 100 ||
-            !/^[A-Za-z0-9_]{3,24}$/.test(nickname) || email.length > 254 ||
-            !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
-            password.length < 8 || Buffer.byteLength(password) > 72) {
-          json(res, 400, { error: 'Revisa los datos: usuario de 3 a 24 letras, números o guion bajo y contraseña de al menos 8 caracteres.' }); return true;
-        }
-        if (reservedEmails.has(email)) {
-          json(res, 403, { error: 'Este correo está reservado para administración.' }); return true;
-        }
-        const hash = await bcrypt.hash(password, 11);
-        const db = await pool.connect();
-        try {
-          await db.query('BEGIN');
-          const result = await db.query(
-            'INSERT INTO users (email, nickname, password_hash) VALUES ($1, $2, $3) RETURNING id',
-            [email, nickname, hash]
-          );
-          const id = result.rows[0].id;
-          await db.query(
-            "INSERT INTO profiles (user_id, rank_id, first_name, last_name) VALUES ($1, (SELECT id FROM ranks WHERE slug = 'recluta'), $2, $3)",
-            [id, firstName, lastName]
-          );
-          await db.query('INSERT INTO omega_wallets (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING', [id]);
-          await db.query('COMMIT');
-        } catch (error) {
-          await db.query('ROLLBACK');
-          if (error.code === '23505') {
-            json(res, 409, { error: 'El correo o el usuario ya están registrados.' }); return true;
-          }
-          throw error;
-        } finally {
-          db.release();
-        }
-        json(res, 201, { message: 'Cuenta creada. Inicia sesión. Verifica tu correo desde OMEGANETICS.' }); return true;
       }
       if ((route === '/api/auth/login' || route === '/api/auth/google') && req.method === 'POST') {
         if (limited('ip:' + req.socket.remoteAddress, 100)) {
@@ -256,8 +210,7 @@ function fromEnvironment(env) {
     pool,
     handler: createAccountApi({
       pool, secret: env.SESSION_SECRET, googleClientId: env.GOOGLE_CLIENT_ID,
-      origin: config.origin, production: env.NODE_ENV === 'production',
-      adminEmails: [env.ADMIN_EMAIL || '', ...(env.ADMIN_EMAILS || '').split(',')]
+      origin: config.origin, production: env.NODE_ENV === 'production'
     })
   };
 }

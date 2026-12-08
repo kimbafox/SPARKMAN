@@ -12,7 +12,7 @@ const files = new Set([
   'omegacoin.png', 'monedahop.png', 'Superhéroe miniatura estilizado con armadura plateada.png'
 ]);
 const sprite = /^(sprite corriendo|sprite dash|sprite disparando|sprite golpes|sprite jump|sprites disparando arriba)\/sparkman_[a-z_]+_0[1-8]\.png$/;
-const routes = new Set(['/api/auth/config', '/api/auth/register', '/api/auth/login', '/api/auth/google',
+const routes = new Set(['/api/auth/config', '/api/auth/login', '/api/auth/google',
   '/api/auth/logout', '/api/me', '/api/profile/wallet']);
 const suits = ['clubs', 'diamonds', 'hearts', 'spades'];
 const ranks = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
