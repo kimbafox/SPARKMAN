@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Sparkman Survival</title>
+<link rel="icon" type="image/png" href="lgoo.png">
+<link rel="stylesheet" href="style.css">
+<script src="game.js" defer></script>
+<script src="account-ui.js" defer></script>
+</head>
+<body>
+<main>
+  <header><div class="brand"><img src="lgoo.png" alt="" width="40" height="40"> SPARKMAN <small>SURVIVAL</small></div><button id="pause" disabled>Pausar</button></header>
+  <section class="account" aria-label="Cuenta y billetera">
+    <details id="account-details">
+      <summary>Cuenta y billetera</summary>
+      <p id="account-status" role="status">Comprobando sesión...</p>
+      <div id="account-signed-in" hidden>
+        <p>Billetera OMEGANETICS: <strong id="account-balance">—</strong> OmegaCoins</p>
+        <button id="account-refresh" type="button">Actualizar saldo</button>
+        <button id="account-logout" type="button">Cerrar sesión</button>
+      </div>
+      <div id="account-signed-out" hidden>
+        <form id="login-form">
+          <h2>Iniciar sesión</h2>
+          <label>Correo <input name="email" type="email" required autocomplete="email" maxlength="254"></label>
+          <label>Contraseña <input name="password" type="password" required autocomplete="current-password"></label>
+          <button type="submit">Entrar</button>
+        </form>
+        <form id="register-form">
+          <h2>Crear cuenta</h2>
+          <label>Nombre <input name="nombre" required maxlength="80" autocomplete="given-name"></label>
+          <label>Apellidos <input name="apellidos" required maxlength="100" autocomplete="family-name"></label>
+          <label>Usuario <input name="nickname" required pattern="[A-Za-z0-9_]{3,24}" maxlength="24" autocomplete="nickname"></label>
+          <label>Correo <input name="email" type="email" required maxlength="254" autocomplete="email"></label>
+          <label>Contraseña <input name="password" type="password" required minlength="8" autocomplete="new-password"></label>
+          <button type="submit">Crear cuenta</button>
+        </form>
+      </div>
+      <p>Las monedas de la partida aún no se acreditan a la billetera.</p>
+    </details>
+  </section>
+  <section class="arena" aria-label="Arena de supervivencia">
+    <canvas id="game" width="1080" height="580"></canvas>
+    <div class="hud">
+      <div class="health"><div>VIDA <b id="hp">100 / 100</b></div><div id="hearts" aria-hidden="true"><span>♥</span><span>♥</span><span>♥</span><span>♥</span><span>♥</span></div>
+        <div class="ultimate" id="ultimate"><span>ULTI</span><b id="charge">0 / 30</b></div>
+        <progress id="charge-bar" max="30" value="0" aria-label="Carga de la ulti"></progress>
+        <div class="shield" id="shield"><span>ESCUDO</span><b id="shield-status">LISTO</b></div>
+      </div>
+      <div><span>OLEADA</span><strong id="wave">01</strong></div>
+      <div><span>MONEDAS DE PARTIDA</span><strong class="wallet"><img src="omegacoin.png" alt="" width="32" height="32"><b id="coins">0</b></strong></div>
+    </div>
+    <div class="overlay" id="overlay">
+      <img class="emblem" src="lgoo.png" alt="" width="128" height="128">
+      <h1 id="title">Sparkman<span>Survival</span></h1>
+      <p id="caption">Domina las plataformas y resiste las oleadas.</p>
+      <button id="start">Empezar partida</button>
+    </div>
+  </section>
+  <footer aria-label="Controles">
+    <span><kbd>A</kbd> <kbd>D</kbd> Mover</span><span><kbd>Espacio</kbd> Saltar</span>
+    <span><kbd>S</kbd> Bajar de plataforma</span><span><kbd>Z</kbd> o clic derecho Disparar</span><span><kbd>W</kbd> + disparo Apuntar arriba</span>
+    <span><kbd>X</kbd> o clic izquierdo Golpear</span><span><kbd>Shift</kbd> Dash</span><span><kbd>W</kbd> + <kbd>Shift</kbd> Dash arriba</span>
+    <span>Ataca durante el dash para lanzar un ataque eléctrico</span>
+    <span>Mantén el disparo 5 s para lanzar el rayo cargado</span>
+    <span><kbd>E</kbd> Escudo eléctrico</span><span><kbd>Q</kbd> Ulti al derrotar a 30 enemigos</span>
+  </footer>
+  <div class="touch" aria-label="Controles táctiles">
+    <div id="joystick" role="group" aria-label="Joystick. Mover a los lados, apuntar arriba o bajar de plataforma">
+      <span class="joy-up" aria-hidden="true">▲</span><span class="joy-left" aria-hidden="true">◀</span>
+      <span class="joy-right" aria-hidden="true">▶</span><span class="joy-down" aria-hidden="true">▼</span>
+      <span class="stick" aria-hidden="true"></span>
+    </div>
+    <div class="actions">
+      <button data-key="ShiftLeft"><span aria-hidden="true">ϟ</span>Dash</button>
+      <button data-key="Space"><span aria-hidden="true">↑</span>Salto</button>
+      <button data-key="KeyX"><span aria-hidden="true">✦</span>Golpe</button>
+      <button data-key="KeyZ"><span aria-hidden="true">◎</span>Disparo</button>
+      <button data-key="KeyE" disabled>Escudo</button>
+      <button data-key="KeyQ" disabled>⚡ Ulti</button>
+    </div>
+  </div>
+</main>
+</body>
+</html>
