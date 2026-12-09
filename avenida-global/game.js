@@ -1,5 +1,7 @@
 const {randomInt} = require('node:crypto');
 const boards = require('./board');
+const currency = {name:'OMGACoin', symbol:'OGC'};
+const money = amount => amount.toLocaleString('es')+' '+currency.name;
 const colors = ['#fb7185','#38bdf8','#facc15','#4ade80','#c084fc','#fb923c','#2dd4bf','#e2e8f0'];
 const icons = ['🚀','🛵','⛵','🚕','🛸','🚂','🦊','🐢'];
 const defaults = {map:'classic', auction:true, even:true, mortgage:true, jailRent:true, teams:false, jackpot:true, clock:60};
@@ -72,7 +74,7 @@ function pay(r,p,amount,to,next='end',pot=false) {
 }
 function jail(r,p) {p.pos=r.board.findIndex(t=>t.type==='jail'); p.jail=3; r.extra=false; setPhase(r,'end'); log(r,p.name+' fue al retén.');}
 function move(r,p,steps) {
- if(p.pos+steps>=r.board.length) {p.cash+=200; log(r,p.name+' cobró $200 al pasar por Salida.');}
+ if(p.pos+steps>=r.board.length) {p.cash+=200; log(r,p.name+' cobró '+money(200)+' al pasar por Inicio de ruta.');}
  p.pos=(p.pos+steps)%r.board.length;
 }
 function land(r,p,sum,depth=0) {
@@ -80,18 +82,18 @@ function land(r,p,sum,depth=0) {
  if(t.price) {
   if(!a.owner) setPhase(r,'buy');
   else if(!allied(r,p,player(r,a.owner))) {
-   const amount=rent(r,i,sum); if(amount) {log(r,'Alquiler de $'+amount+'.'); pay(r,p,amount,player(r,a.owner));}
+   const amount=rent(r,i,sum); if(amount) {log(r,'Alquiler de '+money(amount)+'.'); pay(r,p,amount,player(r,a.owner));}
   }
  } else if(t.type==='arrest') jail(r,p);
- else if(t.type==='rest'&&r.pot) {log(r,p.name+' ganó el bote de $'+r.pot+'.'); p.cash+=r.pot; r.pot=0;}
+ else if(t.type==='rest'&&r.pot) {log(r,p.name+' ganó el bote de '+money(r.pot)+'.'); p.cash+=r.pot; r.pot=0;}
  else if(t.type==='tax') pay(r,p,t.amount,null,'end',true);
  else if((t.type==='news'||t.type==='fund')&&depth<2) {
   switch(randomInt(5)) {
-   case 0: p.cash+=100; log(r,'Subvención vecinal de $100.'); break;
-   case 1: log(r,'Multa de $50.'); pay(r,p,50,null,'end',true); break;
+   case 0: p.cash+=100; log(r,'Subvención comunal de '+money(100)+'.'); break;
+   case 1: log(r,'Multa de '+money(50)+'.'); pay(r,p,50,null,'end',true); break;
    case 2: log(r,'Avanza tres casillas.'); move(r,p,3); land(r,p,sum,depth+1); break;
    case 3: p.cards++; log(r,'Recibió un salvoconducto.'); break;
-   case 4: t.type==='news'?jail(r,p):(p.cash+=50,log(r,'Premio del fondo de $50.')); break;
+   case 4: t.type==='news'?jail(r,p):(p.cash+=50,log(r,'Premio del fondo de '+money(50)+'.')); break;
   }
  }
 }
@@ -117,7 +119,7 @@ function auction(r,i) {
 function tick(r,now=Date.now()) {
  if(r.phase==='auction'&&now>=r.auction.until) {
   const {leader,bid,i}=r.auction, winner=player(r,leader);
-  if(winner&&winner.cash>=bid) {winner.cash-=bid;r.assets[i].owner=leader;log(r,winner.name+' ganó la subasta por $'+bid+'.');}
+  if(winner&&winner.cash>=bid) {winner.cash-=bid;r.assets[i].owner=leader;log(r,winner.name+' ganó la subasta por '+money(bid)+'.');}
   r.auction=null; r.deadline=Math.max(r.deadline,now+10000);setPhase(r,'end');
  } else if(['roll','buy','end','debt'].includes(r.phase)&&now>=r.deadline) {
   const p=active(r);
@@ -217,6 +219,8 @@ function act(r,p,d) {
  } else if(r.phase==='buy') {
   if(action==='auction') return auction(r,p.pos);
   if(action==='buy'&&p.cash>=r.board[p.pos].price){p.cash-=r.board[p.pos].price;r.assets[p.pos].owner=p.id;log(r,p.name+' compró '+r.board[p.pos].name+'.');setPhase(r,'end');return;}
+ } else if(r.phase==='end'&&action==='reroll'&&r.extra) {
+  r.extra=false;return roll(r,p);
  } else if(r.phase==='end'&&action==='end') {
   return r.extra?(r.extra=false,setPhase(r,'roll')):finishTurn(r);
  } else if(r.phase==='debt') {
@@ -231,4 +235,4 @@ function act(r,p,d) {
  }
  assert(false,'Acción no disponible o efectivo insuficiente.');
 }
-module.exports={colors,icons,room,add,act,tick,rent};
+module.exports={colors,icons,currency,room,add,act,tick,rent};

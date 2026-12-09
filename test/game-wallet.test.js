@@ -14,7 +14,9 @@ test('predice controles, suaviza correcciones y solo confirma la partida desde e
     if (!elements.has(id)) {
       elements.set(id, {
         width: 1080, height: 580, textContent: '', hidden: false, children: [],
-        style: { setProperty() {} }, addEventListener() {}, toggleAttribute() {}, removeAttribute() {},
+        style: { setProperty() {} }, listeners: {},
+        addEventListener(name, callback) { this.listeners[name] = callback; },
+        toggleAttribute() {}, removeAttribute() {},
         focus() {}, blur() {}, getBoundingClientRect: () => ({ width: 1080, height: 580 }),
         getContext: () => ({
           createLinearGradient: () => ({ addColorStop() {} }),
@@ -97,6 +99,14 @@ test('predice controles, suaviza correcciones y solo confirma la partida desde e
   context.result = { gameId: 'game', revision: 4, state: predictedDeath };
   vm.runInContext('applyServerGame(result, [{dt: 1 / 60, held: [], pressed: []}]);', context);
   assert.equal(vm.runInContext('state', context), 'playing');
+  assert.equal(vm.runInContext('p.hp', context), 0);
+  assert.equal(vm.runInContext('simulation.isPlaying()', context), true);
+  vm.runInContext('playerCorrection.x = 80;', context);
+  const beforeMovement = vm.runInContext('p.x + playerCorrection.x', context);
+  const beforePhysics = vm.runInContext('p.x', context);
+  vm.runInContext('update(1 / 60);', context);
+  assert.ok(vm.runInContext('p.x', context) > beforePhysics);
+  assert.ok(vm.runInContext('p.x + playerCorrection.x', context) >= beforeMovement - 1e-8);
   assert.equal(element('coins-label').textContent, 'POR ACREDITAR');
   assert.equal(walletCalls, 1);
   const finished = createSimulation().snapshot();
@@ -107,6 +117,16 @@ test('predice controles, suaviza correcciones y solo confirma la partida desde e
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(element('account-balance').textContent, '15');
   assert.equal(walletCalls, 2);
+  context.result = { gameId: 'new-game', revision: 1, state: createSimulation().snapshot() };
+  vm.runInContext('gameRequest = async () => result; pollGame = () => {};', context);
+  await element('start').listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(walletCalls, 2);
+  vm.runInContext('state = "paused";', context);
+  context.result = { gameId: 'recovered-game', revision: 1, state: createSimulation().snapshot() };
+  await element('start').listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(walletCalls, 3);
   context.backgroundRenders = 0;
   context.backgroundCopies = 0;
   vm.runInContext('background = () => { backgroundRenders++; }; ctx.drawImage = () => { backgroundCopies++; }; drawBackground(); drawBackground();', context);

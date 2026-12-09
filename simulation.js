@@ -438,7 +438,7 @@ function projectileStep(shot, dt) {
     shot.life = 0;
   }
 }
-function update(dt) {
+function update(dt, predicting) {
   clock += dt;
   banner -= dt;
   const previousX = p.x, previousY = p.y;
@@ -479,7 +479,9 @@ function update(dt) {
     effect.life -= dt;
   }
   impacts = impacts.filter(effect => effect.life > 0);
-  if (p.hp <= 0) state = "over";
+  if (p.hp <= 0) {
+    if (!predicting) state = "over";
+  }
   else if (!plan.length && !enemies.length) {
     nextWave -= dt;
     if (nextWave <= 0) beginWave();
@@ -522,11 +524,11 @@ else reset();
 return {
   snapshot,
   isPlaying: () => state === "playing",
-  step(dt, heldKeys, pressedKeys) {
+  step(dt, heldKeys, pressedKeys, predicting = false) {
     if (state !== "playing") return;
     keys = new Set(heldKeys);
     taps = new Set(pressedKeys);
-    update(dt);
+    update(dt, predicting);
   }
 };
 }

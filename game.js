@@ -172,7 +172,7 @@ function applyServerGame(result, frames = []) {
   onlineGame = result;
   earnedCoins = result.state.coins;
   simulation = SparkSimulation.createSimulation(structuredClone(result.state));
-  if (smooth) for (const frame of frames) simulation.step(frame.dt, frame.held, frame.pressed);
+  if (smooth) for (const frame of frames) simulation.step(frame.dt, frame.held, frame.pressed, true);
   syncSimulation(result.state.state === "over");
   playerCorrection.x = oldPlayer ? clamp(oldPlayer.x - p.x, -120, 120) : 0;
   playerCorrection.y = oldPlayer ? clamp(oldPlayer.y - p.y, -120, 120) : 0;
@@ -234,10 +234,11 @@ get("start").addEventListener("click", async () => {
     if (resume && state === "over") return;
     try {
       const result = await gameRequest("start", { version: 2 });
+      const recoveredFinishedGame = resume && online && onlineGame && result.gameId !== onlineGame.gameId;
       online = true;
       earnedCoins = result.state.coins;
       applyServerGame(result);
-      window.dispatchEvent(new Event("spark-wallet-updated"));
+      if (recoveredFinishedGame) window.dispatchEvent(new Event("spark-wallet-updated"));
       get("game-status").textContent = "Partida conectada: las recompensas se acreditan al finalizar.";
     } catch (error) {
       if (error.status !== 401 || (resume && online)) throw error;
@@ -367,11 +368,16 @@ function update(dt) {
     if (predictionFrames.length === 60) predictionFrames.shift();
     predictionFrames.push({ dt, held: heldKeys, pressed: pressedKeys });
   }
-  simulation.step(dt, heldKeys, pressedKeys);
+  const previousX = p.x;
+  simulation.step(dt, heldKeys, pressedKeys, online);
   taps.clear();
   syncSimulation();
   const fade = Math.exp(-14 * dt);
-  playerCorrection.x *= fade;
+  const movement = p.x - previousX;
+  const xFade = playerCorrection.x * fade;
+  playerCorrection.x = playerCorrection.x * movement > 0
+    ? Math.sign(playerCorrection.x) * Math.max(Math.abs(xFade), Math.abs(playerCorrection.x) - Math.abs(movement))
+    : xFade;
   playerCorrection.y *= fade;
   for (const correction of enemyCorrections.values()) {
     correction.x *= fade;

@@ -26,7 +26,7 @@ const timer=setInterval(()=>{
 },500);
 timer.unref();
 function view(r,p) {
- return {...r, players:r.players.map(({blocked,friends,seen,...q})=>({...q,online:Date.now()-seen<12000})),
+ return {...r, currency:game.currency, players:r.players.map(({blocked,friends,seen,...q})=>({...q,online:Date.now()-seen<12000})),
   chat:r.chat.filter(m=>!p.blocked.includes(m.id)&&(m.team===null||m.team===p.team)),
   offers:r.offers.filter(o=>o.from===p.id||o.to===p.id),
   blocked:p.blocked,friends:p.friends,me:p.id};
@@ -73,7 +73,7 @@ const server=http.createServer(async(req,res)=>{
    const p=r.players.find(q=>q.id===id);
    p.seen=r.seen=Date.now(); update(r);
    if(d) {game.act(r,p,d);update(r);}
-   const {tokens,...state}=view(r,p);
+   const {tokens,seen,...state}=view(r,p);
    return reply(res,200,state);
   }
   const normal=url.pathname==='/'?'index.html':url.pathname.slice(1);
