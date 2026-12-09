@@ -11,21 +11,24 @@ function fakeDatabase(state, failMovement = false) {
   let data = {
     game_id: crypto.randomUUID(), revision: 1, state,
     last_step: new Date('2026-01-01T00:00:00.000Z'), pending: [], last_request: null,
-    last_fingerprint: null, balance: '100', moves: []
+    last_fingerprint: null, credited_coins: '0', balance: '100', moves: []
   };
   let fail = failMovement;
+  let now = new Date('2026-01-01T00:00:00.100Z');
   return {
     get data() { return data; },
     allowMovements() { fail = false; },
+    advance(ms) { now = new Date(now.getTime() + ms); },
     async connect() {
       let copy;
       return {
         async query(sql, params = []) {
           if (sql === 'BEGIN') { copy = structuredClone(data); return {}; }
+          if (sql.startsWith('SELECT set_config')) return {};
           if (sql === 'COMMIT') { data = copy; return {}; }
           if (sql === 'ROLLBACK') return {};
           if (sql.startsWith('SELECT * FROM sparkman_games')) return { rows: [copy] };
-          if (sql.startsWith('SELECT clock_timestamp()')) return { rows: [{ current_time: new Date('2026-01-01T00:00:00.100Z') }] };
+          if (sql.startsWith('SELECT clock_timestamp()')) return { rows: [{ current_time: now }] };
           if (sql.startsWith('SELECT id, balance::text')) return { rows: [{ id: 'wallet', balance: copy.balance }] };
           if (sql.startsWith('UPDATE omega_wallets')) { copy.balance = params[1]; return {}; }
           if (sql.startsWith('INSERT INTO omega_movements')) {
@@ -40,6 +43,7 @@ function fakeDatabase(state, failMovement = false) {
             copy.pending = JSON.parse(params[4]);
             copy.last_request = params[5];
             copy.last_fingerprint = params[6];
+            copy.credited_coins = params[7];
             return {};
           }
           throw new Error('Consulta inesperada: ' + sql);
@@ -65,23 +69,36 @@ function killingState() {
 }
 
 function input(db) {
-  return { gameId: db.data.game_id, revision: db.data.revision, requestId: crypto.randomUUID(), held: [], pressed: [] };
+  return { version: 2, gameId: db.data.game_id, revision: db.data.revision, requestId: crypto.randomUUID(), held: [], pressed: [] };
 }
 
-test('solo la simulación acredita monedas y los reintentos no duplican el premio', async () => {
+function addFatalShot(state) {
+  state.p.hp = 1;
+  state.shots.push({ x: state.p.x, y: state.p.y - 36, vx: 0, vy: 0, life: 1, friendly: false, damage: 12 });
+}
+
+test('acumula durante la partida y acredita una sola vez al terminar', async () => {
   const db = fakeDatabase(killingState());
   const request = input(db);
   await assert.rejects(step(db, 'user', { ...request, coins: 999999 }), { status: 400 });
   assert.equal(db.data.balance, '100');
   const result = await step(db, 'user', request);
   assert.equal(result.state.coins, 10);
+  assert.equal(result.state.state, 'playing');
+  assert.equal(db.data.balance, '100');
+  assert.equal(db.data.moves.length, 0);
+  addFatalShot(db.data.state);
+  db.advance(100);
+  const endRequest = input(db);
+  const ended = await step(db, 'user', endRequest);
+  assert.equal(ended.state.state, 'over');
   assert.equal(db.data.balance, '110');
   assert.deepEqual(db.data.moves, [{ amount: '10', balance: '110', actor: 'user' }]);
-  const duplicate = await step(db, 'user', request);
+  const duplicate = await step(db, 'user', endRequest);
   assert.equal(duplicate.state.coins, 10);
   assert.equal(db.data.moves.length, 1);
-  await assert.rejects(step(db, 'user', { ...request, requestId: crypto.randomUUID() }), { status: 409 });
-  await assert.rejects(step(db, 'user', { ...request, held: ['KeyA'] }), { status: 409 });
+  await assert.rejects(step(db, 'user', { ...endRequest, requestId: crypto.randomUUID() }), { status: 409 });
+  await assert.rejects(step(db, 'user', { ...endRequest, held: ['KeyA'] }), { status: 409 });
   assert.equal(db.data.balance, '110');
 });
 
@@ -90,6 +107,7 @@ test('la recompensa coincide con el tipo de enemigo derrotado', async () => {
     const state = killingState();
     state.enemies[0].kind = kind;
     state.enemies[0].reward = kind === 'crawler' ? undefined : reward;
+    addFatalShot(state);
     const db = fakeDatabase(state);
     await step(db, 'user', input(db));
     assert.equal(db.data.balance, String(100 + reward), kind);
@@ -98,7 +116,9 @@ test('la recompensa coincide con el tipo de enemigo derrotado', async () => {
 });
 
 test('fallos al registrar la recompensa revierten la partida y permiten reintentar', async () => {
-  const db = fakeDatabase(killingState(), true);
+  const state = killingState();
+  addFatalShot(state);
+  const db = fakeDatabase(state, true);
   const request = input(db);
   await assert.rejects(step(db, 'user', request), /movement unavailable/);
   assert.equal(db.data.balance, '100');
@@ -110,8 +130,22 @@ test('fallos al registrar la recompensa revierten la partida y permiten reintent
   assert.equal(db.data.moves.length, 1);
 });
 
+test('una partida anterior no vuelve a pagar las monedas ya acreditadas', async () => {
+  const state = killingState();
+  state.coins = 5;
+  addFatalShot(state);
+  const db = fakeDatabase(state);
+  db.data.credited_coins = '5';
+  await step(db, 'user', input(db));
+  assert.equal(db.data.state.coins, 15);
+  assert.equal(db.data.balance, '110');
+  assert.equal(db.data.credited_coins, '15');
+});
+
 test('la API exige sesión y origen autorizado antes de procesar controles', async t => {
-  const db = fakeDatabase(killingState());
+  const state = killingState();
+  addFatalShot(state);
+  const db = fakeDatabase(state);
   let handler;
   const server = http.createServer((req, res) => handler(req, res, 'step'));
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -132,6 +166,12 @@ test('la API exige sesión y origen autorizado antes de procesar controles', asy
   assert.equal((await post({ Origin: 'https://otro.example', Cookie: 'session=valid' })).status, 403);
   assert.equal((await post({ Origin: origin })).status, 401);
   assert.equal((await fetch(origin)).status, 405);
+  const oldClient = await fetch(origin, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Origin: origin, Cookie: 'session=valid' },
+    body: JSON.stringify({ ...input(db), version: undefined })
+  });
+  assert.equal(oldClient.status, 400);
+  assert.match((await oldClient.json()).error, /Actualiza la página/);
   assert.equal(db.data.balance, '100');
   assert.equal((await post({ Origin: origin, Cookie: 'session=valid' })).status, 200);
   assert.equal(db.data.balance, '110');

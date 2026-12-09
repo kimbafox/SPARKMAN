@@ -52,7 +52,7 @@ const comboWindow = 1.65, electric = "#78efff";
 const beamHold = 5;
 let combo;
 let healthCoin;
-let online = false, creditedCoins = 0, onlineGame = null, networkTimer = null, inFlight = null;
+let online = false, earnedCoins = 0, onlineGame = null, networkTimer = null, inFlight = null;
 const networkTaps = new Set();
 
 let simulation;
@@ -76,8 +76,8 @@ function updateHUD() {
   }
   hearts.toggleAttribute("data-low", p.hp <= 30);
   get("wave").textContent = String(wave).padStart(2, "0");
-  get("coins").textContent = online ? creditedCoins : coins;
-  get("coins-label").textContent = online ? "ACREDITADAS" : "MONEDAS DE PARTIDA";
+  get("coins").textContent = online ? earnedCoins : coins;
+  get("coins-label").textContent = online ? (state === "over" ? "ACREDITADAS" : "POR ACREDITAR") : "MONEDAS DE PARTIDA";
   updateUltimateHUD();
   updateShieldHUD();
 }
@@ -116,7 +116,7 @@ function switchState(next) {
   }
   if (next === "over") {
     get("title").textContent = "Fin de partida";
-    const total = online ? creditedCoins : coins;
+    const total = online ? earnedCoins : coins;
     get("caption").textContent = "Oleada " + wave + " · " + total +
       (online ? " OmegaCoins acreditadas" : " monedas de partida (no acreditadas)");
     get("start").textContent = "Jugar de nuevo";
@@ -147,13 +147,13 @@ async function gameRequest(action, input) {
   return result;
 }
 function applyServerGame(result) {
-  const previous = creditedCoins;
+  const wasOver = state === "over";
   onlineGame = result;
-  creditedCoins = result.state.coins;
+  earnedCoins = result.state.coins;
   simulation = SparkSimulation.createSimulation(result.state);
   syncSimulation(true);
   updateHUD();
-  if (creditedCoins > previous) window.dispatchEvent(new Event("spark-wallet-updated"));
+  if (!wasOver && state === "over") window.dispatchEvent(new Event("spark-wallet-updated"));
 }
 async function sendStep(input) {
   try {
@@ -167,7 +167,7 @@ async function sendStep(input) {
 async function pollGame() {
   if (!online || state !== "playing") return;
   const input = {
-    gameId: onlineGame.gameId, revision: onlineGame.revision, requestId: crypto.randomUUID(),
+    version: 2, gameId: onlineGame.gameId, revision: onlineGame.revision, requestId: crypto.randomUUID(),
     held: [...controlCodes].filter(held), pressed: [...networkTaps]
   };
   networkTaps.clear();
@@ -198,11 +198,12 @@ get("start").addEventListener("click", async () => {
     }
     if (resume && state === "over") return;
     try {
-      const result = await gameRequest("start", {});
+      const result = await gameRequest("start", { version: 2 });
       online = true;
-      creditedCoins = result.state.coins;
+      earnedCoins = result.state.coins;
       applyServerGame(result);
-      get("game-status").textContent = "Partida conectada: las recompensas se guardan en la billetera.";
+      window.dispatchEvent(new Event("spark-wallet-updated"));
+      get("game-status").textContent = "Partida conectada: las recompensas se acreditan al finalizar.";
     } catch (error) {
       if (error.status !== 401 || (resume && online)) throw error;
       online = false;

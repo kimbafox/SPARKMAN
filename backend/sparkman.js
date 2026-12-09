@@ -14,18 +14,45 @@ function fail(status, message) {
 }
 
 async function initialize(pool) {
-  await pool.query(`CREATE TABLE IF NOT EXISTS sparkman_games (
-    user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
-    game_id UUID NOT NULL, state JSONB NOT NULL, revision INTEGER NOT NULL DEFAULT 0,
-    last_step TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(), pending JSONB NOT NULL DEFAULT '[]'::jsonb,
-    last_request UUID, last_fingerprint TEXT
-  )`);
+  await transaction(pool, async client => {
+    await client.query('SELECT pg_advisory_xact_lock(1330460482, 2)');
+    await client.query(`CREATE TABLE IF NOT EXISTS sparkman_games (
+      user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      game_id UUID NOT NULL, state JSONB NOT NULL, revision INTEGER NOT NULL DEFAULT 0,
+      last_step TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(), pending JSONB NOT NULL DEFAULT '[]'::jsonb,
+      last_request UUID, last_fingerprint TEXT, credited_coins BIGINT NOT NULL DEFAULT 0 CHECK (credited_coins >= 0)
+    )`);
+    const column = await client.query(
+      "SELECT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 'sparkman_games'::regclass AND attname = 'credited_coins' AND NOT attisdropped) AS present"
+    );
+    if (!column.rows[0].present) {
+      await client.query('ALTER TABLE sparkman_games ADD COLUMN credited_coins BIGINT NOT NULL DEFAULT 0 CHECK (credited_coins >= 0)');
+      await client.query("UPDATE sparkman_games SET credited_coins = (state->>'coins')::bigint");
+    }
+    await client.query(`CREATE OR REPLACE FUNCTION sparkman_require_payout_version() RETURNS trigger
+      LANGUAGE plpgsql AS $$
+      BEGIN
+        IF current_setting('sparkman.payout_version', true) IS DISTINCT FROM '2' THEN
+          RAISE EXCEPTION 'La versión anterior de Sparkman no puede modificar partidas' USING ERRCODE = '55000';
+        END IF;
+        RETURN NEW;
+      END $$`);
+    await client.query(`DO $$
+      BEGIN
+        IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'sparkman_games'::regclass
+                       AND tgname = 'sparkman_payout_version' AND NOT tgisinternal) THEN
+          CREATE TRIGGER sparkman_payout_version BEFORE INSERT OR UPDATE ON sparkman_games
+            FOR EACH ROW EXECUTE FUNCTION sparkman_require_payout_version();
+        END IF;
+      END $$`);
+  });
 }
 
 async function transaction(pool, fn) {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
+    await client.query("SELECT set_config('sparkman.payout_version', '2', true)");
     const result = await fn(client);
     await client.query('COMMIT');
     return result;
@@ -39,7 +66,8 @@ async function transaction(pool, fn) {
 
 function validateInput(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input) ||
-      Object.keys(input).some(key => !['gameId', 'revision', 'requestId', 'held', 'pressed'].includes(key)) ||
+      Object.keys(input).some(key => !['version', 'gameId', 'revision', 'requestId', 'held', 'pressed'].includes(key)) ||
+      input.version !== 2 ||
       typeof input.gameId !== 'string' || !uuid.test(input.gameId) ||
       typeof input.requestId !== 'string' || !uuid.test(input.requestId) ||
       !Number.isSafeInteger(input.revision) || input.revision < 0 ||
@@ -67,12 +95,14 @@ async function start(pool, userId) {
     if (row.state.state === 'over') {
       row.game_id = crypto.randomUUID();
       row.state = initial;
+      row.credited_coins = '0';
     }
     row.revision++;
     await client.query(
       `UPDATE sparkman_games SET game_id = $2, state = $3::jsonb, revision = $4,
-       last_step = clock_timestamp(), pending = '[]'::jsonb, last_request = NULL, last_fingerprint = NULL WHERE user_id = $1`,
-      [userId, row.game_id, JSON.stringify(row.state), row.revision]
+       last_step = clock_timestamp(), pending = '[]'::jsonb, last_request = NULL, last_fingerprint = NULL,
+       credited_coins = $5 WHERE user_id = $1`,
+      [userId, row.game_id, JSON.stringify(row.state), row.revision, row.credited_coins]
     );
     return view(row);
   });
@@ -80,7 +110,7 @@ async function start(pool, userId) {
 
 async function step(pool, userId, input) {
   validateInput(input);
-  const fingerprint = JSON.stringify([input.gameId, input.revision, input.held, input.pressed]);
+  const fingerprint = JSON.stringify([input.version, input.gameId, input.revision, input.held, input.pressed]);
   return transaction(pool, async client => {
     const row = (await client.query('SELECT * FROM sparkman_games WHERE user_id = $1 FOR UPDATE', [userId])).rows[0];
     if (!row || row.game_id !== input.gameId) fail(409, 'La partida ya no está disponible. Inicia de nuevo.');
@@ -105,8 +135,11 @@ async function step(pool, userId, input) {
       if (game.snapshot().state === 'over') break;
     }
     const state = game.snapshot();
-    const reward = BigInt(state.coins - previousCoins);
-    if (reward < 0n) throw new Error('La recompensa de la simulación es inválida.');
+    if (!Number.isSafeInteger(state.coins) || state.coins < previousCoins) throw new Error('La recompensa de la simulación es inválida.');
+    const earned = BigInt(state.coins);
+    const alreadyCredited = BigInt(row.credited_coins);
+    if (alreadyCredited < 0n || alreadyCredited > earned) throw new Error('El registro de recompensas es inválido.');
+    const reward = state.state === 'over' ? earned - alreadyCredited : 0n;
     if (reward > 0n) {
       const wallet = (await client.query(
         'SELECT id, balance::text AS balance FROM omega_wallets WHERE user_id = $1 FOR UPDATE', [userId]
@@ -117,15 +150,16 @@ async function step(pool, userId, input) {
       await client.query('UPDATE omega_wallets SET balance = $2, updated_at = NOW() WHERE id = $1', [wallet.id, balance.toString()]);
       await client.query(
         'INSERT INTO omega_movements (wallet_id, amount, balance_after, reason, actor_id, created_at) VALUES ($1, $2, $3, $4, $5, clock_timestamp())',
-        [wallet.id, reward.toString(), balance.toString(), 'Sparkman Survival: enemigos derrotados', userId]
+        [wallet.id, reward.toString(), balance.toString(), 'Sparkman Survival: fin de partida', userId]
       );
     }
     row.state = state;
     row.revision++;
     await client.query(
       `UPDATE sparkman_games SET state = $2::jsonb, revision = $3, last_step = $4,
-       pending = $5::jsonb, last_request = $6, last_fingerprint = $7 WHERE user_id = $1`,
-      [userId, JSON.stringify(state), row.revision, currentTime, JSON.stringify([...pending]), input.requestId, fingerprint]
+       pending = $5::jsonb, last_request = $6, last_fingerprint = $7, credited_coins = $8 WHERE user_id = $1`,
+      [userId, JSON.stringify(state), row.revision, currentTime, JSON.stringify([...pending]), input.requestId, fingerprint,
+        (state.state === 'over' ? earned : alreadyCredited).toString()]
     );
     return view(row);
   });
@@ -151,10 +185,13 @@ function createSparkApi(pool, auth) {
       if (++entry.count > 30) return json(429, { error: 'Demasiadas solicitudes. Inténtalo más tarde.' });
       const input = await auth.readBody(req);
       if (action === 'start') {
-        if (Object.keys(input).length) return json(400, { error: 'Solicitud inválida.' });
+        if (input.version !== 2 || Object.keys(input).length !== 1) return json(400, { error: 'Actualiza la página para usar la nueva versión del juego.' });
         return json(200, await start(pool, user.id));
       }
-      if (action === 'step') return json(200, await step(pool, user.id, input));
+      if (action === 'step') {
+        if (input.version !== 2) return json(400, { error: 'Actualiza la página para usar la nueva versión del juego.' });
+        return json(200, await step(pool, user.id, input));
+      }
       return json(404, { error: 'Acción desconocida.' });
     } catch (error) {
       if (error.status) return json(error.status, { error: error.message });
