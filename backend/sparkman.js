@@ -65,17 +65,20 @@ async function transaction(pool, fn) {
 }
 
 function validateInput(input) {
+  const validControls = keys => Array.isArray(keys) && keys.length <= controls.size &&
+    keys.every(key => typeof key === 'string' && controls.has(key)) && new Set(keys).size === keys.length;
   if (!input || typeof input !== 'object' || Array.isArray(input) ||
-      Object.keys(input).some(key => !['version', 'gameId', 'revision', 'requestId', 'held', 'pressed'].includes(key)) ||
+      Object.keys(input).some(key => !['version', 'gameId', 'revision', 'requestId', 'held', 'pressed', 'frames'].includes(key)) ||
       input.version !== 2 ||
       typeof input.gameId !== 'string' || !uuid.test(input.gameId) ||
       typeof input.requestId !== 'string' || !uuid.test(input.requestId) ||
       !Number.isSafeInteger(input.revision) || input.revision < 0 ||
-      !Array.isArray(input.held) || !Array.isArray(input.pressed) ||
-      input.held.length > controls.size || input.pressed.length > controls.size ||
-      !input.held.every(key => typeof key === 'string' && controls.has(key)) ||
-      !input.pressed.every(key => typeof key === 'string' && controls.has(key)) ||
-      new Set(input.held).size !== input.held.length || new Set(input.pressed).size !== input.pressed.length) {
+      !validControls(input.held) || !validControls(input.pressed) ||
+      (input.frames !== undefined && (!Array.isArray(input.frames) || input.frames.length > 30 ||
+        !input.frames.every(frame => frame && typeof frame === 'object' && !Array.isArray(frame) &&
+          Object.keys(frame).every(key => ['dt', 'held', 'pressed'].includes(key)) &&
+          typeof frame.dt === 'number' && Number.isFinite(frame.dt) && frame.dt > 0 && frame.dt <= .1 &&
+          validControls(frame.held) && validControls(frame.pressed))))) {
     fail(400, 'Controles o identificadores inválidos.');
   }
 }
@@ -110,7 +113,9 @@ async function start(pool, userId) {
 
 async function step(pool, userId, input) {
   validateInput(input);
-  const fingerprint = JSON.stringify([input.version, input.gameId, input.revision, input.held, input.pressed]);
+  const fingerprintParts = [input.version, input.gameId, input.revision, input.held, input.pressed];
+  if (input.frames !== undefined) fingerprintParts.push(input.frames);
+  const fingerprint = JSON.stringify(fingerprintParts);
   return transaction(pool, async client => {
     const row = (await client.query('SELECT * FROM sparkman_games WHERE user_id = $1 FOR UPDATE', [userId])).rows[0];
     if (!row || row.game_id !== input.gameId) fail(409, 'La partida ya no está disponible. Inicia de nuevo.');
@@ -127,13 +132,20 @@ async function step(pool, userId, input) {
     const currentTime = new Date(Math.max(databaseTime.getTime(), row.last_step.getTime()));
     let remaining = Math.min(.5, Math.max(0, (currentTime.getTime() - row.last_step.getTime()) / 1000));
     const pending = new Set([...row.pending, ...input.pressed]);
-    while (remaining > 0) {
-      const dt = Math.min(remaining, 1 / 60);
-      game.step(dt, input.held, [...pending]);
-      pending.clear();
-      remaining -= dt;
-      if (game.snapshot().state === 'over') break;
+    function advance(duration, held) {
+      while (duration > 0 && remaining > 0 && game.isPlaying()) {
+        const dt = Math.min(duration, remaining, 1 / 60);
+        game.step(dt, held, [...pending]);
+        pending.clear();
+        duration -= dt;
+        remaining -= dt;
+      }
     }
+    if (input.frames) for (const frame of input.frames) {
+      for (const key of frame.pressed) pending.add(key);
+      advance(frame.dt, frame.held);
+    }
+    advance(remaining, input.held);
     const state = game.snapshot();
     if (!Number.isSafeInteger(state.coins) || state.coins < previousCoins) throw new Error('La recompensa de la simulación es inválida.');
     const earned = BigInt(state.coins);

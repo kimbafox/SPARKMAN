@@ -521,6 +521,7 @@ if (saved) load(saved);
 else reset();
 return {
   snapshot,
+  isPlaying: () => state === "playing",
   step(dt, heldKeys, pressedKeys) {
     if (state !== "playing") return;
     keys = new Set(heldKeys);

@@ -185,6 +185,39 @@ test('las solicitudes rápidas no aceleran el reloj de juego', async () => {
   assert.equal(db.data.state.clock, time);
 });
 
+test('aplica los cambios de dirección y el salto en el orden recibido', async () => {
+  const db = fakeDatabase(createSimulation().snapshot());
+  const request = {
+    ...input(db), held: ['KeyA'],
+    frames: [
+      { dt: .05, held: ['KeyD'], pressed: ['Space'] },
+      { dt: .05, held: ['KeyA'], pressed: [] }
+    ]
+  };
+  const result = await step(db, 'user', request);
+  assert.ok(Math.abs(result.state.p.x - 540) < .001);
+  assert.ok(result.state.p.y < 521);
+  assert.deepEqual(await step(db, 'user', request), result);
+  await assert.rejects(step(db, 'user', { ...request, frames: [] }), { status: 409 });
+});
+
+test('limita los controles enviados y conserva pulsaciones sin tiempo disponible', async () => {
+  const db = fakeDatabase(createSimulation().snapshot());
+  const frame = { dt: .1, held: ['KeyD'], pressed: ['Space'] };
+  for (const frames of [[{ ...frame, dt: 1 }], [{ ...frame, dt: 0 }],
+    [{ ...frame, held: ['Invalid'] }], Array(31).fill(frame)]) {
+    await assert.rejects(step(db, 'user', { ...input(db), frames }), { status: 400 });
+  }
+  const result = await step(db, 'user', { ...input(db), frames: Array(30).fill({ ...frame, pressed: [] }) });
+  assert.ok(Math.abs(result.state.clock - .1) < 1e-8);
+  await step(db, 'user', { ...input(db), frames: [frame] });
+  assert.deepEqual(db.data.pending, ['Space']);
+  db.advance(100);
+  const next = await step(db, 'user', input(db));
+  assert.ok(next.state.p.y < 521);
+  assert.deepEqual(db.data.pending, []);
+});
+
 test('tolera latencia moderada sin avanzar más de medio segundo por solicitud', async () => {
   const db = fakeDatabase(createSimulation().snapshot());
   db.advance(300);

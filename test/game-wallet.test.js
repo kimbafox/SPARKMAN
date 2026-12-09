@@ -27,6 +27,7 @@ test('predice controles, suaviza correcciones y solo confirma la partida desde e
   element('hearts').children = Array.from({ length: 5 }, (_, i) => element('heart-' + i));
   const document = {
     getElementById: element, querySelectorAll: () => [], querySelector: element,
+    createElement: () => ({ getContext: () => ({}) }),
     activeElement: { blur() {} }
   };
   const window = {
@@ -69,6 +70,11 @@ test('predice controles, suaviza correcciones y solo confirma la partida desde e
   assert.equal(element('coins-label').textContent, 'POR ACREDITAR');
   assert.equal(walletCalls, 1);
   vm.runInContext('predictionFrames = []; keys.add("KeyD"); taps.add("Space"); for (let i = 0; i < 6; i++) update(1 / 60);', context);
+  const recorded = JSON.parse(vm.runInContext('JSON.stringify(networkFrames)', context));
+  assert.equal(recorded.length, 1);
+  assert.deepEqual(recorded[0].held, ['KeyD']);
+  assert.deepEqual(recorded[0].pressed, ['Space']);
+  assert.ok(Math.abs(recorded[0].dt - .1) < 1e-8);
   const before = vm.runInContext('p.x + playerCorrection.x', context);
   const serverResponse = createSimulation().snapshot();
   serverResponse.coins = 5;
@@ -101,4 +107,9 @@ test('predice controles, suaviza correcciones y solo confirma la partida desde e
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(element('account-balance').textContent, '15');
   assert.equal(walletCalls, 2);
+  context.backgroundRenders = 0;
+  context.backgroundCopies = 0;
+  vm.runInContext('background = () => { backgroundRenders++; }; ctx.drawImage = () => { backgroundCopies++; }; drawBackground(); drawBackground();', context);
+  assert.equal(context.backgroundRenders, 1);
+  assert.equal(context.backgroundCopies, 2);
 });

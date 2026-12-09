@@ -1,7 +1,8 @@
 "use strict";
 
 const get = id => document.getElementById(id);
-const canvas = get("game"), ctx = canvas.getContext("2d");
+const canvas = get("game");
+let ctx = canvas.getContext("2d");
 const W = canvas.width, H = canvas.height, floor = 521;
 const ledges = [
   { x: 140, y: 407, w: 216 }, { x: 429, y: 313, w: 222 },
@@ -53,10 +54,11 @@ const beamHold = 5;
 let combo;
 let healthCoin;
 let online = false, earnedCoins = 0, onlineGame = null, networkTimer = null, inFlight = null;
-const networkTaps = new Set();
+const networkFrames = [];
 let predictionFrames = null;
 const playerCorrection = { x: 0, y: 0 };
 let enemyCorrections = new Map();
+let displayedHp = null;
 
 let simulation;
 function syncSimulation(authoritative = false) {
@@ -73,23 +75,30 @@ function reset() {
   updateHUD();
 }
 function updateHUD() {
-  get("hp").textContent = p.hp + " / 100";
-  for (const [index, heart] of heartIcons.entries()) {
-    const fill = clamp((p.hp - index * 20) * 5, 0, 100);
-    heart.style.setProperty("--fill", fill + "%");
-    heart.toggleAttribute("data-full", fill > 0);
+  if (displayedHp !== p.hp) {
+    displayedHp = p.hp;
+    get("hp").textContent = p.hp + " / 100";
+    for (const [index, heart] of heartIcons.entries()) {
+      const fill = clamp((p.hp - index * 20) * 5, 0, 100);
+      heart.style.setProperty("--fill", fill + "%");
+      heart.toggleAttribute("data-full", fill > 0);
+    }
+    hearts.toggleAttribute("data-low", p.hp <= 30);
   }
-  hearts.toggleAttribute("data-low", p.hp <= 30);
-  get("wave").textContent = String(wave).padStart(2, "0");
-  get("coins").textContent = online ? earnedCoins : coins;
-  get("coins-label").textContent = online ? (state === "over" ? "ACREDITADAS" : "POR ACREDITAR") : "MONEDAS DE PARTIDA";
+  setText("wave", String(wave).padStart(2, "0"));
+  setText("coins", online ? earnedCoins : coins);
+  setText("coins-label", online ? (state === "over" ? "ACREDITADAS" : "POR ACREDITAR") : "MONEDAS DE PARTIDA");
   updateUltimateHUD();
   updateShieldHUD();
 }
+function setText(id, value) {
+  const element = get(id), text = String(value);
+  if (element.textContent !== text) element.textContent = text;
+}
 function updateUltimateHUD() {
   const ready = p.charge === ultimateCost;
-  get("charge").textContent = ready ? "LISTA" : p.charge + " / " + ultimateCost;
-  get("charge-bar").value = p.charge;
+  setText("charge", ready ? "LISTA" : p.charge + " / " + ultimateCost);
+  if (get("charge-bar").value !== p.charge) get("charge-bar").value = p.charge;
   get("ultimate").toggleAttribute("data-ready", ready);
   ultimateButton.disabled = !ready || state !== "playing" || Boolean(p.superDash);
 }
@@ -131,7 +140,7 @@ function switchState(next) {
 function clearInput() {
   keys.clear();
   taps.clear();
-  networkTaps.clear();
+  networkFrames.length = 0;
   fingers.clear();
   mouseAttacks.clear();
   p.beamChargeTime = 0;
@@ -192,9 +201,8 @@ async function pollGame() {
   const sentAt = performance.now();
   const input = {
     version: 2, gameId: onlineGame.gameId, revision: onlineGame.revision, requestId: crypto.randomUUID(),
-    held: [...controlCodes].filter(held), pressed: [...networkTaps]
+    held: [...controlCodes].filter(held), pressed: [], frames: networkFrames.splice(0)
   };
-  networkTaps.clear();
   predictionFrames = [];
   inFlight = sendStep(input);
   try {
@@ -274,7 +282,6 @@ window.addEventListener("blur", () => {
 });
 function recordTap(code) {
   taps.add(code);
-  if (online) networkTaps.add(code);
 }
 for (const button of input) {
   const code = button.dataset.key;
@@ -344,7 +351,18 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 const beamLength = Math.hypot(W, H) + 100;
 function update(dt) {
+  if (dt <= 0) return;
   const heldKeys = [...controlCodes].filter(held), pressedKeys = [...taps];
+  if (online && state === "playing") {
+    const last = networkFrames[networkFrames.length - 1];
+    if (last && !pressedKeys.length && last.dt + dt <= .1 &&
+        last.held.length === heldKeys.length && last.held.every((key, index) => key === heldKeys[index])) {
+      last.dt += dt;
+    } else {
+      if (networkFrames.length === 30) networkFrames.shift();
+      networkFrames.push({ dt, held: heldKeys, pressed: pressedKeys });
+    }
+  }
   if (predictionFrames) {
     if (predictionFrames.length === 60) predictionFrames.shift();
     predictionFrames.push({ dt, held: heldKeys, pressed: pressedKeys });
@@ -453,6 +471,23 @@ function background() {
       for (let i = 17; i < W; i += 41) rect(i, y + 33, 28, 3, "#35243f");
     }
   }
+}
+let backgroundCanvas;
+function drawBackground() {
+  if (!backgroundCanvas) {
+    const cached = document.createElement("canvas");
+    cached.width = W;
+    cached.height = H;
+    const original = ctx;
+    ctx = cached.getContext("2d");
+    try {
+      background();
+    } finally {
+      ctx = original;
+    }
+    backgroundCanvas = cached;
+  }
+  ctx.drawImage(backgroundCanvas, 0, 0);
 }
 function drawEnemy(e) {
   ctx.save();
@@ -681,7 +716,7 @@ function draw() {
     ctx.scale(camera.zoom, camera.zoom);
     ctx.translate(-camera.x, -camera.y);
   }
-  background();
+  drawBackground();
   if (healthCoin) drawHealthCoin();
   for (const bolt of bolts) drawBolt(bolt);
   for (const enemy of enemies) {
