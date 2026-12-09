@@ -20,7 +20,7 @@ const shieldCapacity = 8, shieldCooldown = 50;
 const leftEdge = 17, rightEdge = W - 17, ceiling = 73;
 const comboWindow = 1.65, electric = "#78efff", beamHold = 5;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-let p, enemies, shots, particles, impacts, effects, bolts, plan, wave, coins, clock, spawnIn, nextWave, banner, firstSide, combo, healthCoin, nextHealthCoin;
+let p, enemies, shots, particles, impacts, effects, bolts, plan, wave, coins, clock, spawnIn, nextWave, banner, firstSide, combo, healthCoin, nextHealthCoin, nextEnemyId;
 let state = "playing", keys = new Set(), taps = new Set();
 const held = code => keys.has(code);
 const active = code => held(code) || taps.has(code);
@@ -30,6 +30,7 @@ function reset() {
     vx: 0, jumpBuffer: 0, coyote: 0, dashUp: false, nextTrail: 0, charge: 0, superDash: null,
     shieldHits: 0, shieldReadyAt: 0, beamChargeTime: 0, beamFired: false };
   enemies = [];
+  nextEnemyId = 1;
   shots = [];
   particles = [];
   impacts = [];
@@ -134,7 +135,7 @@ function spawn(kind) {
   const spec = kinds[kind], side = firstSide;
   firstSide *= -1;
   const hp = spec.hp + Math.max(0, wave - 3) * (kind === "brute" ? 7 : 3);
-  enemies.push({ ...spec, speed: spec.speed * (1 + Math.min(.55, (wave - 1) * .055)),
+  enemies.push({ ...spec, id: nextEnemyId++, speed: spec.speed * (1 + Math.min(.55, (wave - 1) * .055)),
     kind, hp, max: hp, x: kind === "eye" ? W / 2 : side < 0 ? -42 : W + 42,
     y: kind === "eye" ? 230 : kind === "flyer" || kind === "storm" ? 260 : floor,
     vy: 0, face: -side, ground: true, phase: Math.random() * 6,
@@ -505,10 +506,15 @@ function updateHealthCoin(previousX, previousY) {
 }
 
 function snapshot() {
-  return { p, enemies, shots: shots.map(shot => ({ ...shot, pierced: shot.pierced ? [...shot.pierced].map(enemy => enemies.indexOf(enemy)).filter(index => index >= 0) : null })), particles, impacts, effects, bolts, plan, wave, coins, clock, spawnIn, nextWave, banner, firstSide, combo, healthCoin, nextHealthCoin, state };
+  return { p, enemies, shots: shots.map(shot => ({ ...shot, pierced: shot.pierced ? [...shot.pierced].map(enemy => enemies.indexOf(enemy)).filter(index => index >= 0) : null })), particles, impacts, effects, bolts, plan, wave, coins, clock, spawnIn, nextWave, banner, firstSide, combo, healthCoin, nextHealthCoin, nextEnemyId, state };
 }
 function load(saved) {
   ({ p, enemies, particles, impacts, effects, bolts, plan, wave, coins, clock, spawnIn, nextWave, banner, firstSide, combo, healthCoin, nextHealthCoin, state } = saved);
+  nextEnemyId = saved.nextEnemyId || 1;
+  for (const enemy of enemies) {
+    if (enemy.id == null) enemy.id = nextEnemyId++;
+    else nextEnemyId = Math.max(nextEnemyId, enemy.id + 1);
+  }
   shots = saved.shots.map(shot => ({ ...shot, pierced: shot.pierced ? new Set(shot.pierced.map(index => enemies[index])) : null }));
 }
 if (saved) load(saved);

@@ -7,7 +7,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { createSimulation } = require('../simulation');
 
-test('al terminar una partida conectada se actualiza el saldo aunque no haya nuevas monedas', async () => {
+test('predice controles, suaviza correcciones y solo confirma la partida desde el servidor', async () => {
   const listeners = new Map();
   const elements = new Map();
   function element(id) {
@@ -52,7 +52,7 @@ test('al terminar una partida conectada se actualiza el saldo aunque no haya nue
     Event: class { constructor(type) { this.type = type; } },
     Image: class {}, ResizeObserver: class { observe() {} },
     matchMedia: () => ({ matches: false, addEventListener() {} }),
-    requestAnimationFrame() {}, setTimeout, clearTimeout, console
+    requestAnimationFrame() {}, setTimeout, clearTimeout, structuredClone, performance, console
   });
   for (const file of ['game.js', 'account-ui.js']) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, '..', file), 'utf8'), context);
@@ -68,10 +68,35 @@ test('al terminar una partida conectada se actualiza el saldo aunque no haya nue
   assert.equal(element('account-balance').textContent, '10');
   assert.equal(element('coins-label').textContent, 'POR ACREDITAR');
   assert.equal(walletCalls, 1);
+  vm.runInContext('predictionFrames = []; keys.add("KeyD"); taps.add("Space"); for (let i = 0; i < 6; i++) update(1 / 60);', context);
+  const before = vm.runInContext('p.x + playerCorrection.x', context);
+  const serverResponse = createSimulation().snapshot();
+  serverResponse.coins = 5;
+  context.result = { gameId: 'game', revision: 2, state: serverResponse };
+  vm.runInContext('applyServerGame(result, predictionFrames);', context);
+  assert.ok(vm.runInContext('p.x', context) > serverResponse.p.x);
+  assert.ok(vm.runInContext('p.vy', context) < 0);
+  assert.ok(Math.abs(vm.runInContext('p.x + playerCorrection.x', context) - before) < .001);
+  assert.equal(serverResponse.p.x, 540);
+  vm.runInContext('enemies.push({id: 77, kind: "crawler", x: 400, y: 521});', context);
+  const enemyResponse = createSimulation().snapshot();
+  enemyResponse.enemies.push({ id: 77, kind: 'crawler', x: 430, y: 521 });
+  context.result = { gameId: 'game', revision: 3, state: enemyResponse };
+  vm.runInContext('applyServerGame(result);', context);
+  assert.equal(vm.runInContext('enemies[0].x + enemyCorrections.get(77).x', context), 400);
+  const predictedDeath = createSimulation().snapshot();
+  predictedDeath.p.hp = 1;
+  predictedDeath.shots.push({ x: predictedDeath.p.x, y: predictedDeath.p.y - 36, vx: 0, vy: 0,
+    life: 1, friendly: false, damage: 12 });
+  context.result = { gameId: 'game', revision: 4, state: predictedDeath };
+  vm.runInContext('applyServerGame(result, [{dt: 1 / 60, held: [], pressed: []}]);', context);
+  assert.equal(vm.runInContext('state', context), 'playing');
+  assert.equal(element('coins-label').textContent, 'POR ACREDITAR');
+  assert.equal(walletCalls, 1);
   const finished = createSimulation().snapshot();
   finished.coins = 5;
   finished.state = 'over';
-  context.result = { gameId: 'game', revision: 2, state: finished };
+  context.result = { gameId: 'game', revision: 5, state: finished };
   vm.runInContext('applyServerGame(result);', context);
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(element('account-balance').textContent, '15');

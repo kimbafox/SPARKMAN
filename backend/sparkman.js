@@ -125,7 +125,7 @@ async function step(pool, userId, input) {
     const previousCoins = row.state.coins;
     const databaseTime = (await client.query('SELECT clock_timestamp() AS current_time')).rows[0].current_time;
     const currentTime = new Date(Math.max(databaseTime.getTime(), row.last_step.getTime()));
-    let remaining = Math.min(.25, Math.max(0, (currentTime.getTime() - row.last_step.getTime()) / 1000));
+    let remaining = Math.min(.5, Math.max(0, (currentTime.getTime() - row.last_step.getTime()) / 1000));
     const pending = new Set([...row.pending, ...input.pressed]);
     while (remaining > 0) {
       const dt = Math.min(remaining, 1 / 60);

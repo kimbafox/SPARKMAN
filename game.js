@@ -54,6 +54,9 @@ let combo;
 let healthCoin;
 let online = false, earnedCoins = 0, onlineGame = null, networkTimer = null, inFlight = null;
 const networkTaps = new Set();
+let predictionFrames = null;
+const playerCorrection = { x: 0, y: 0 };
+let enemyCorrections = new Map();
 
 let simulation;
 function syncSimulation(authoritative = false) {
@@ -62,6 +65,8 @@ function syncSimulation(authoritative = false) {
   if (snapshot.state === "over" && (authoritative || !online) && state !== "menu" && state !== "over") switchState("over");
 }
 function reset() {
+  playerCorrection.x = playerCorrection.y = 0;
+  enemyCorrections.clear();
   simulation = SparkSimulation.createSimulation();
   syncSimulation();
   centerCamera(1);
@@ -146,12 +151,30 @@ async function gameRequest(action, input) {
   }
   return result;
 }
-function applyServerGame(result) {
+function applyServerGame(result, frames = []) {
   const wasOver = state === "over";
+  const smooth = state === "playing" && result.state.state === "playing";
+  const oldPlayer = smooth ? { x: p.x + playerCorrection.x, y: p.y + playerCorrection.y } : null;
+  const oldEnemies = new Map();
+  if (smooth) for (const enemy of enemies) {
+    const offset = enemyCorrections.get(enemy.id) || { x: 0, y: 0 };
+    oldEnemies.set(enemy.id, { x: enemy.x + offset.x, y: enemy.y + offset.y });
+  }
   onlineGame = result;
   earnedCoins = result.state.coins;
-  simulation = SparkSimulation.createSimulation(result.state);
-  syncSimulation(true);
+  simulation = SparkSimulation.createSimulation(structuredClone(result.state));
+  if (smooth) for (const frame of frames) simulation.step(frame.dt, frame.held, frame.pressed);
+  syncSimulation(result.state.state === "over");
+  playerCorrection.x = oldPlayer ? clamp(oldPlayer.x - p.x, -120, 120) : 0;
+  playerCorrection.y = oldPlayer ? clamp(oldPlayer.y - p.y, -120, 120) : 0;
+  enemyCorrections = new Map();
+  if (smooth) for (const enemy of enemies) {
+    const previous = oldEnemies.get(enemy.id);
+    if (previous) enemyCorrections.set(enemy.id, {
+      x: clamp(previous.x - enemy.x, -120, 120),
+      y: clamp(previous.y - enemy.y, -120, 120)
+    });
+  }
   updateHUD();
   if (!wasOver && state === "over") window.dispatchEvent(new Event("spark-wallet-updated"));
 }
@@ -166,20 +189,24 @@ async function sendStep(input) {
 }
 async function pollGame() {
   if (!online || state !== "playing") return;
+  const sentAt = performance.now();
   const input = {
     version: 2, gameId: onlineGame.gameId, revision: onlineGame.revision, requestId: crypto.randomUUID(),
     held: [...controlCodes].filter(held), pressed: [...networkTaps]
   };
   networkTaps.clear();
+  predictionFrames = [];
   inFlight = sendStep(input);
   try {
-    applyServerGame(await inFlight);
+    const result = await inFlight;
+    applyServerGame(result, predictionFrames);
   } catch (error) {
     if (state === "playing") switchState("paused");
     get("game-status").textContent = "Error al guardar la partida: " + error.message;
   } finally {
     inFlight = null;
-    if (online && state === "playing") networkTimer = setTimeout(pollGame, 120);
+    predictionFrames = null;
+    if (online && state === "playing") networkTimer = setTimeout(pollGame, Math.max(0, 120 - (performance.now() - sentAt)));
   }
 }
 get("start").addEventListener("click", async () => {
@@ -317,17 +344,29 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 const beamLength = Math.hypot(W, H) + 100;
 function update(dt) {
-  simulation.step(dt, [...controlCodes].filter(held), [...taps]);
+  const heldKeys = [...controlCodes].filter(held), pressedKeys = [...taps];
+  if (predictionFrames) {
+    if (predictionFrames.length === 60) predictionFrames.shift();
+    predictionFrames.push({ dt, held: heldKeys, pressed: pressedKeys });
+  }
+  simulation.step(dt, heldKeys, pressedKeys);
   taps.clear();
   syncSimulation();
+  const fade = Math.exp(-14 * dt);
+  playerCorrection.x *= fade;
+  playerCorrection.y *= fade;
+  for (const correction of enemyCorrections.values()) {
+    correction.x *= fade;
+    correction.y *= fade;
+  }
   centerCamera(1 - Math.exp(-(p.superDash ? 38 : 7) * dt));
   updateHUD();
 }
 function centerCamera(follow) {
   const visibleWidth = canvas.width / camera.zoom;
   const visibleHeight = canvas.height / camera.zoom;
-  camera.x += (clamp(p.x + p.face * 25 - visibleWidth / 2, 0, W - visibleWidth) - camera.x) * follow;
-  camera.y += (clamp(p.y - 46 - visibleHeight * .65, 0, H - visibleHeight) - camera.y) * follow;
+  camera.x += (clamp(p.x + playerCorrection.x + p.face * 25 - visibleWidth / 2, 0, W - visibleWidth) - camera.x) * follow;
+  camera.y += (clamp(p.y + playerCorrection.y - 46 - visibleHeight * .65, 0, H - visibleHeight) - camera.y) * follow;
 }
 function resizeView() {
   const bounds = canvas.getBoundingClientRect();
@@ -645,12 +684,21 @@ function draw() {
   background();
   if (healthCoin) drawHealthCoin();
   for (const bolt of bolts) drawBolt(bolt);
-  for (const enemy of enemies) if (enemy.beam) drawEyeBeam(enemy);
-  for (const enemy of enemies) drawEnemy(enemy);
+  for (const enemy of enemies) {
+    const offset = enemyCorrections.get(enemy.id);
+    ctx.save();
+    if (offset) ctx.translate(offset.x, offset.y);
+    if (enemy.beam) drawEyeBeam(enemy);
+    drawEnemy(enemy);
+    ctx.restore();
+  }
   for (const e of effects) if (e.kind === "trail") drawCombatEffect(e);
+  ctx.save();
+  ctx.translate(playerCorrection.x, playerCorrection.y);
   if (p.shieldHits) drawShield();
   drawPlayer();
   drawBeamCharge();
+  ctx.restore();
   for (const s of shots) {
     const color = s.friendly ? electric : s.shock ? "#ffdb7c" : s.heavy ? "#ff7764" : "#f998f9";
     ctx.save();

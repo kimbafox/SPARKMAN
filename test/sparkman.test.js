@@ -185,6 +185,30 @@ test('las solicitudes rápidas no aceleran el reloj de juego', async () => {
   assert.equal(db.data.state.clock, time);
 });
 
+test('tolera latencia moderada sin avanzar más de medio segundo por solicitud', async () => {
+  const db = fakeDatabase(createSimulation().snapshot());
+  db.advance(300);
+  await step(db, 'user', input(db));
+  assert.ok(Math.abs(db.data.state.clock - .4) < 1e-8);
+  db.advance(5000);
+  await step(db, 'user', input(db));
+  assert.ok(Math.abs(db.data.state.clock - .9) < 1e-8);
+});
+
+test('las partidas antiguas asignan identificadores únicos a los enemigos existentes', () => {
+  const saved = killingState();
+  delete saved.nextEnemyId;
+  saved.enemies.push({ ...saved.enemies[0], x: 700 });
+  saved.plan = ['crawler'];
+  saved.spawnIn = 0;
+  const game = createSimulation(saved);
+  const restored = game.snapshot();
+  assert.deepEqual(restored.enemies.map(enemy => enemy.id), [1, 2]);
+  assert.equal(restored.nextEnemyId, 3);
+  game.step(1 / 60, [], []);
+  assert.equal(game.snapshot().enemies.at(-1).id, 3);
+});
+
 test('la simulación restaurada conserva el comportamiento de una partida continua', () => {
   const originalRandom = Math.random;
   Math.random = () => .5;
